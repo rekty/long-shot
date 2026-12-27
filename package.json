@@ -1,0 +1,9 @@
+{
+    "name": "long-shot",
+    "private": true,
+    "type": "module",
+    "description": "A daily trivia game where you bet on how rare your answer is. Built for Pollinations quest #23934.",
+    "scripts": {
+        "test": "node --test"
+    }
+}

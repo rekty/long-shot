@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Long Shot — the daily trivia game where you bet on rarity</title>
+        <meta
+            name="description"
+            content="Four open questions a day, the same for everyone. Answer freely, bet how many of 100 people would say the same, and score more for a rare answer with a good bet."
+        />
+        <link rel="stylesheet" href="style.css" />
+        <script
+            src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"
+            defer
+        ></script>
+    </head>
+    <body>
+        <header class="top">
+            <div class="top-inner">
+                <a class="brand" href="./">Long<span>Shot</span></a>
+                <polli-connect
+                    budget="5"
+                    expiry="7"
+                    models="text"
+                    permissions="profile,usage"
+                    label="Sign in with Pollinations"
+                ></polli-connect>
+            </div>
+        </header>
+
+        <main class="shell">
+            <section class="hero">
+                <p class="eyebrow">Daily trivia · four open questions · same for everyone</p>
+                <h1>Bet on how rare your answer is.</h1>
+                <p class="lede">
+                    Everyone gets the same four questions each UTC day. Type any short answer, then
+                    say how many people out of 100 would give the same one. A rare valid answer
+                    scores high. So does a good bet.
+                </p>
+            </section>
+
+            <div id="banner" class="banner" hidden></div>
+
+            <div class="layout">
+                <section class="card play" aria-label="Today's round">
+                    <div class="play-head">
+                        <div>
+                            <p class="round-tag" id="round-tag">Today's round</p>
+                            <p class="round-date" id="round-date"></p>
+                        </div>
+                        <div class="progress" id="progress" aria-live="polite"></div>
+                    </div>
+
+                    <div id="question-view">
+                        <p class="q-label" id="q-label">Question 1 of 4</p>
+                        <h2 class="q-text" id="q-text"></h2>
+                    </div>
+
+                    <form id="answer-form" novalidate>
+                        <label for="answer">Your answer</label>
+                        <input
+                            id="answer"
+                            name="answer"
+                            type="text"
+                            maxlength="80"
+                            autocomplete="off"
+                            spellcheck="false"
+                            placeholder="A few words…"
+                        />
+
+                        <div class="bet">
+                            <label for="guess" class="bet-label">
+                                Your bet: how many of 100 people would say the same?
+                            </label>
+                            <div class="bet-row">
+                                <input
+                                    id="guess"
+                                    name="guess"
+                                    type="range"
+                                    min="1"
+                                    max="99"
+                                    step="1"
+                                    value="25"
+                                />
+                                <output id="guess-out" class="guess-out" for="guess">25</output>
+                                <span class="guess-unit">of 100</span>
+                            </div>
+                            <p class="bet-note">
+                                A low bet says “few people will say this”. The judge never sees
+                                your bet, so it cannot change the share.
+                            </p>
+                        </div>
+
+                        <div class="row">
+                            <button id="lock" class="primary" type="submit">Lock in answer</button>
+                            <span class="note" id="lock-note"></span>
+                        </div>
+                    </form>
+
+                    <div id="verdict" class="verdict" hidden>
+                        <div class="verdict-top">
+                            <span id="stamp" class="stamp"></span>
+                            <span id="share-number" class="share-number"></span>
+                        </div>
+                        <div class="bar" aria-hidden="true"><span id="bar-fill"></span></div>
+                        <p id="verdict-why" class="why"></p>
+                        <p id="share-why" class="share-why"></p>
+                        <div class="score-row">
+                            <div class="score-cell">
+                                <span class="score-label">Rarity</span>
+                                <strong id="score-base">0</strong>
+                            </div>
+                            <div class="score-cell">
+                                <span class="score-label">Bet bonus</span>
+                                <strong id="score-bonus">0</strong>
+                            </div>
+                            <div class="score-cell is-total">
+                                <span class="score-label">Score</span>
+                                <strong id="score-total">0</strong>
+                            </div>
+                        </div>
+                        <p id="score-explain" class="note"></p>
+                        <div class="row">
+                            <button id="next" class="primary" type="button">Next question</button>
+                        </div>
+                    </div>
+
+                    <div id="summary" class="summary" hidden>
+                        <p class="summary-eyebrow">Round complete</p>
+                        <p class="summary-total">
+                            <strong id="summary-score">0</strong>
+                            <span id="summary-max">of 500</span>
+                        </p>
+                        <ol id="summary-list" class="summary-list"></ol>
+                        <div class="row">
+                            <button id="copy" class="primary small" type="button">
+                                Copy result
+                            </button>
+                            <button id="again" class="ghost small" type="button">Start over</button>
+                        </div>
+                        <p id="copy-note" class="note" role="status"></p>
+                    </div>
+
+                    <div id="status" class="status" role="status"></div>
+                </section>
+
+                <aside class="card board" aria-label="Scoreboard">
+                    <h2>
+                        Scoreboard <span id="board-day" class="board-day"></span>
+                    </h2>
+                    <p class="big-score">
+                        <span id="board-total">0</span><small id="board-max"> / 500</small>
+                    </p>
+                    <p class="note" id="board-note">A new round opens in</p>
+                    <p class="countdown" id="countdown">--:--:--</p>
+                    <ol id="board-list" class="board-list"></ol>
+
+                    <h3>How scoring works</h3>
+                    <ul class="rules">
+                        <li>A valid answer earns <b>100 − share</b> points.</li>
+                        <li>
+                            <b>Share</b> is how many of 100 people a Pollinations model thinks
+                            would give the same answer.
+                        </li>
+                        <li>
+                            <b>Bet bonus</b> adds up to 25 points: 25 minus the distance between
+                            your bet and the share.
+                        </li>
+                        <li>An invalid answer scores 0 for that question.</li>
+                        <li>
+                            The crowd is a model estimate, not live players. The app says so
+                            everywhere the share appears.
+                        </li>
+                    </ul>
+
+                    <div class="row">
+                        <button id="practice" class="ghost small" type="button">
+                            Practice round
+                        </button>
+                        <button id="example-btn" class="ghost small" type="button">
+                            See a recorded example
+                        </button>
+                    </div>
+                    <p class="footnote">
+                        Judge model: <code>openai/gpt-5.4-nano</code> (free, quest credit). Paid by
+                        your own Pollen balance through Pollinations Connect. Nothing is stored.
+                    </p>
+                </aside>
+            </div>
+        </main>
+
+        <footer class="footer">
+            <span>Four questions a day. One good bet.</span>
+            <a href="https://pollinations.ai/?ref=long-shot">Built with Pollinations</a>
+            <a href="https://github.com/pollinations/pollinations/issues/23934">Quest #23934</a>
+            <a href="https://github.com/rekty/long-shot">Source</a>
+        </footer>
+
+        <script type="module" src="app.js"></script>
+    </body>
+</html>
