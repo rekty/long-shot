@@ -4,7 +4,6 @@ import {
     MAX_ANSWER,
     MAX_BONUS,
     MODEL,
-    ROUND_SIZE,
     buildJudgeMessages,
     clampGuess,
     clampText,
@@ -17,7 +16,6 @@ import {
     msToReset,
     parseVerdict,
     practiceQuestions,
-    questionsByIds,
     scoreAnswer,
     shareText,
     totalScore,
@@ -37,7 +35,8 @@ const state = {
     busy: false,
 };
 
-let lastConnected = null;
+// The entry whose values are already in the form inputs.
+let formEntry = null;
 
 function blankEntry(question) {
     return {
@@ -51,39 +50,37 @@ function blankEntry(question) {
     };
 }
 
-function startRound(mode, questions) {
+function startRound(mode, day, entries) {
     state.mode = mode;
-    state.entries = questions.map(blankEntry);
+    state.day = day;
+    state.entries = entries;
     state.index = 0;
     state.finished = false;
     state.busy = false;
 }
 
 function startDaily() {
-    state.day = dayKey();
-    startRound("daily", dailyQuestions(state.day));
+    const day = dayKey();
+    startRound("daily", day, dailyQuestions(day).map(blankEntry));
 }
 
 function startPractice() {
-    state.day = dayKey();
-    startRound("practice", practiceQuestions());
+    startRound("practice", dayKey(), practiceQuestions().map(blankEntry));
 }
 
 function startExample() {
-    state.day = EXAMPLE.day;
-    state.mode = "example";
-    state.entries = EXAMPLE.entries.map((e) => ({
-        question: e.question,
-        answer: e.answer,
-        guess: e.guess,
-        status: "done",
-        verdict: e.verdict,
-        score: e.score,
-        error: "",
-    }));
-    state.index = 0;
-    state.finished = false;
-    state.busy = false;
+    startRound(
+        "example",
+        EXAMPLE.day,
+        EXAMPLE.entries.map((e) => ({
+            ...blankEntry(e.question),
+            answer: e.answer,
+            guess: e.guess,
+            status: "done",
+            verdict: e.verdict,
+            score: e.score,
+        })),
+    );
 }
 
 // ---------- model ----------
@@ -108,37 +105,18 @@ async function askJudge(question, answer) {
         throw error;
     }
     const data = await response.json();
-    const text = data?.choices?.[0]?.message?.content ?? "";
-    return parseVerdict(text);
+    return parseVerdict(data?.choices?.[0]?.message?.content ?? "");
 }
 
-async function submitAnswer() {
-    if (state.busy) return;
-    const entry = state.entries[state.index];
-    if (!entry || state.mode === "example") return;
-    if (!key()) {
-        state.busy = false;
-        render();
-        return;
-    }
-
-    const answer = clampText($("answer").value, MAX_ANSWER);
-    if (!answer) {
-        entry.error = "Write an answer first.";
-        entry.status = "error";
-        render();
-        return;
-    }
-    entry.answer = answer;
-    entry.guess = clampGuess($("guess").value);
-
+async function judgeEntry(entry) {
+    if (state.busy || !entry.answer || !key()) return;
     state.busy = true;
     entry.status = "loading";
     entry.error = "";
     render();
 
     try {
-        const verdict = await askJudge(entry.question.text, answer);
+        const verdict = await askJudge(entry.question.text, entry.answer);
         if (!verdict.ok) {
             entry.status = "error";
             entry.error = "The judge wrote a reply we could not read. Try again.";
@@ -158,6 +136,22 @@ async function submitAnswer() {
         state.busy = false;
         render();
     }
+}
+
+function submitAnswer() {
+    const entry = state.entries[state.index];
+    if (state.busy || state.mode === "example" || !key()) return;
+
+    const answer = clampText($("answer").value, MAX_ANSWER);
+    if (!answer) {
+        entry.status = "error";
+        entry.error = "Write an answer first.";
+        render();
+        return;
+    }
+    entry.answer = answer;
+    entry.guess = clampGuess($("guess").value);
+    judgeEntry(entry);
 }
 
 // ---------- rendering ----------
@@ -192,27 +186,23 @@ function renderHead() {
 }
 
 function renderForm(entry, connected) {
-    const example = state.mode === "example";
-    const done = entry.status === "done";
-    const showForm = !example && !done && !state.finished;
+    const showForm = state.mode !== "example" && entry.status !== "done" && !state.finished;
     $("answer-form").hidden = !showForm;
-    if (showForm) {
-        const answerInput = $("answer");
-        const guessInput = $("guess");
-        if (document.activeElement !== answerInput && document.activeElement !== guessInput) {
-            answerInput.value = entry.answer;
-            guessInput.value = String(entry.guess);
-            $("guess-out").textContent = String(entry.guess);
-        }
-        $("lock").disabled = state.busy || !connected;
-        $("lock-note").textContent = connected
-            ? "One model call. Paid from your own Pollen balance."
-            : "Connect with Pollinations above to play a live round. Your own balance pays.";
+    if (!showForm) return;
+
+    if (entry !== formEntry) {
+        formEntry = entry;
+        $("answer").value = entry.answer;
+        $("guess").value = String(entry.guess);
+        $("guess-out").textContent = String(entry.guess);
     }
+    $("lock").disabled = state.busy || !connected;
+    $("lock-note").textContent = connected
+        ? "One model call. Paid from your own Pollen balance."
+        : "Connect with Pollinations above to play a live round. Your own balance pays.";
 }
 
 function renderVerdict(entry) {
-    const example = state.mode === "example";
     const show = entry.status === "done" && !state.finished;
     $("verdict").hidden = !show;
     if (!show) return;
@@ -242,21 +232,15 @@ function renderVerdict(entry) {
         ? `Rarity: 100 − ${v.share} = ${s.base}. Bet bonus: ${MAX_BONUS} − |${entry.guess} − ${v.share}| = ${s.bonus}. Crowd share is a model estimate, not live players.`
         : `Not valid, so this question scores 0. Your bet was ${entry.guess} of 100.`;
 
-    const last = state.index >= state.entries.length - 1;
-    $("next").textContent = example
-        ? last
-            ? "See the example result"
-            : "Next question"
-        : last
-          ? "See your result"
-          : "Next question";
+    const last = state.index === state.entries.length - 1;
+    const verb = state.mode === "example" ? "See the example result" : "See your result";
+    $("next").textContent = last ? verb : "Next question";
 }
 
 function renderSummary() {
     $("summary").hidden = !state.finished;
     if (!state.finished) return;
-    const total = totalScore(state.entries);
-    $("summary-score").textContent = String(total);
+    $("summary-score").textContent = String(totalScore(state.entries));
     $("summary-max").textContent = `of ${maxTotal(state.entries.length)}`;
 
     const list = $("summary-list");
@@ -289,7 +273,7 @@ function renderBoard() {
     $("board-total").textContent = String(totalScore(done));
     $("board-max").textContent = ` / ${maxTotal(state.entries.length)}`;
     $("board-day").textContent =
-        state.mode === "daily" || state.mode === "example" ? formatDay(state.day) : "Practice";
+        state.mode === "practice" ? "Practice" : formatDay(state.day);
 
     const list = $("board-list");
     list.textContent = "";
@@ -311,9 +295,8 @@ function renderBoard() {
 
         if (entry.status === "done") {
             a.textContent = entry.answer;
-            const valid = entry.verdict.valid;
             pts.textContent = `${entry.score.total} pts`;
-            pts.classList.toggle("is-zero", !valid);
+            pts.classList.toggle("is-zero", !entry.verdict.valid);
         } else if (entry.status === "loading") {
             a.textContent = "Judging…";
             pts.textContent = "…";
@@ -353,71 +336,30 @@ function renderStatus() {
         status.textContent = "The judge is reading your answer…";
         return;
     }
-    if (entry && entry.status === "error") {
-        status.classList.add("is-error");
-        const span = document.createElement("span");
-        span.textContent = entry.error + " ";
-        status.append(span);
-        if (state.mode !== "example") {
-            const retry = document.createElement("button");
-            retry.type = "button";
-            retry.className = "ghost small";
-            retry.textContent = "Try again";
-            retry.addEventListener("click", retryQuestion);
-            status.append(retry);
-        }
+    if (entry.status !== "error") return;
+
+    status.classList.add("is-error");
+    const span = document.createElement("span");
+    span.textContent = entry.error + " ";
+    status.append(span);
+    if (entry.answer) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "ghost small";
+        retry.textContent = "Try again";
+        retry.addEventListener("click", () => judgeEntry(entry));
+        status.append(retry);
     }
 }
 
 function render() {
     renderHead();
-    const connected = Boolean(key());
-    lastConnected = connected;
     const entry = state.entries[state.index];
-    renderForm(entry, connected);
+    renderForm(entry, Boolean(key()));
     renderVerdict(entry);
     renderSummary();
     renderBoard();
     renderStatus();
-}
-
-function retryQuestion() {
-    if (state.busy) return;
-    const entry = state.entries[state.index];
-    if (!entry || !entry.answer) return;
-    const guess = entry.guess;
-    // Reuse the same path as a fresh submit, with the stored answer.
-    retryWithStored(entry, guess);
-}
-
-async function retryWithStored(entry, guess) {
-    if (!key()) {
-        entry.error = "Connect with Pollinations, then try again.";
-        entry.status = "error";
-        render();
-        return;
-    }
-    state.busy = true;
-    entry.status = "loading";
-    entry.error = "";
-    render();
-    try {
-        const verdict = await askJudge(entry.question.text, entry.answer);
-        if (!verdict.ok) {
-            entry.status = "error";
-            entry.error = "The judge wrote a reply we could not read. Try again.";
-            return;
-        }
-        entry.verdict = verdict;
-        entry.score = scoreAnswer({ valid: verdict.valid, share: verdict.share, guess });
-        entry.status = "done";
-    } catch (error) {
-        entry.status = "error";
-        entry.error = errorText(error);
-    } finally {
-        state.busy = false;
-        render();
-    }
 }
 
 // ---------- events ----------
@@ -451,25 +393,15 @@ $("practice").addEventListener("click", () => {
 });
 
 $("example-btn").addEventListener("click", () => {
-    if (!EXAMPLE || !EXAMPLE.entries || !EXAMPLE.entries.length) {
-        $("status").textContent = "No recorded example is available in this build.";
-        return;
-    }
     startExample();
     render();
 });
 
 $("copy").addEventListener("click", async () => {
-    const done = state.entries.filter((e) => e.status === "done");
     const text = shareText({
         day: state.day,
         mode: state.mode,
-        entries: state.mode === "example" ? state.entries.map((e) => ({
-            question: e.question,
-            answer: e.answer,
-            verdict: e.verdict,
-            score: e.score,
-        })) : done,
+        entries: state.entries,
         total: totalScore(state.entries),
     });
     try {
@@ -479,6 +411,9 @@ $("copy").addEventListener("click", async () => {
         $("copy-note").textContent = "The browser blocked the clipboard. Select the list above to copy it.";
     }
 });
+
+// The connect widget fires "change" each time its sign-in key changes.
+widget.addEventListener("change", render);
 
 // ---------- boot ----------
 
@@ -494,8 +429,3 @@ setInterval(() => {
         $("countdown").textContent = formatCountdown(msToReset(new Date()));
     }
 }, 1000);
-
-setInterval(() => {
-    const connected = Boolean(key());
-    if (connected !== lastConnected) render();
-}, 800);

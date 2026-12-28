@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
     API,
-    MAX_BONUS,
     MODEL,
     buildJudgeMessages,
     clampText,
@@ -88,7 +87,7 @@ for (const q of questions) {
     const { content, verdict } = await judge(key, q.text, answer);
     if (!verdict.ok) throw new Error(`Could not read the verdict for ${q.id}: ${content}`);
     entries.push({
-        question: { id: q.id, text: q.text },
+        question: { text: q.text },
         answer: clampText(answer),
         guess,
         verdict: {
@@ -101,19 +100,11 @@ for (const q of questions) {
     });
 }
 
-const day = new Date().toISOString().slice(0, 10);
-const EXAMPLE = {
-    day,
-    model: MODEL,
-    maxBonus: MAX_BONUS,
-    entries,
-    total: totalScore(entries),
-};
-
+const EXAMPLE = { day: new Date().toISOString().slice(0, 10), entries };
 const body = `// Example round recorded from the live ${MODEL} judge by scripts/record-example.mjs.
 // The four answers are written by hand as a sample player. Every verdict and
 // every share is a real model reply. The app shows it clearly as an example.
 export const EXAMPLE = ${JSON.stringify(EXAMPLE, null, 4)};
 `;
 await writeFile(join(ROOT, "example.js"), body);
-console.log(`wrote example.js (total ${EXAMPLE.total})`);
+console.log(`wrote example.js (total ${totalScore(entries)})`);

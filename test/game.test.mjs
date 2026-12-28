@@ -186,6 +186,7 @@ test("parseVerdict fails safely on bad replies", () => {
     assert.equal(parseVerdict('{"share": 5}').ok, false);
     assert.equal(parseVerdict('{"valid": "maybe", "share": 5}').ok, false);
     assert.equal(parseVerdict('{"valid": true, "share": "many"}').ok, false);
+    assert.equal(parseVerdict('{"valid": true, "share": ""}').ok, false);
 });
 
 test("clampGuess keeps the bet in range", () => {
@@ -199,13 +200,13 @@ test("clampGuess keeps the bet in range", () => {
 
 test("scoreAnswer pays rarity and rewards a close bet", () => {
     const rare = scoreAnswer({ valid: true, share: 2, guess: 5 });
-    assert.deepEqual(rare, { valid: true, base: 98, bonus: 22, gap: 3, total: 120 });
+    assert.deepEqual(rare, { base: 98, bonus: 22, total: 120 });
 
     const exact = scoreAnswer({ valid: true, share: 30, guess: 30 });
     assert.equal(exact.total, 100 - 30 + MAX_BONUS);
 
     const common = scoreAnswer({ valid: true, share: 80, guess: 20 });
-    assert.deepEqual(common, { valid: true, base: 20, bonus: 0, gap: 60, total: 20 });
+    assert.deepEqual(common, { base: 20, bonus: 0, total: 20 });
 
     const never = scoreAnswer({ valid: true, share: 0, guess: 0 });
     assert.equal(never.total, 100 + MAX_BONUS - 1);
@@ -213,10 +214,8 @@ test("scoreAnswer pays rarity and rewards a close bet", () => {
 
 test("scoreAnswer gives zero for an invalid answer, whatever the bet", () => {
     assert.deepEqual(scoreAnswer({ valid: false, share: 10, guess: 10 }), {
-        valid: false,
         base: 0,
         bonus: 0,
-        gap: 0,
         total: 0,
     });
 });

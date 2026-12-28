@@ -209,24 +209,23 @@ export function buildJudgeMessages({ question, answer }) {
 }
 
 function failed() {
-    return { ok: false, valid: false, why: "", share: 0, shareWhy: "" };
+    return { ok: false };
 }
 
 function toBool(value) {
     if (typeof value === "boolean") return value;
-    if (typeof value === "number") return value !== 0;
-    if (typeof value === "string") {
-        const s = value.trim().toLowerCase();
-        if (["true", "yes", "valid", "correct"].includes(s)) return true;
-        if (["false", "no", "invalid", "incorrect"].includes(s)) return false;
-    }
+    const s = String(value ?? "")
+        .trim()
+        .toLowerCase();
+    if (s === "true" || s === "yes") return true;
+    if (s === "false" || s === "no") return false;
     return null;
 }
 
 function toShare(value) {
-    if (value === null || value === undefined || value === "") return null;
-    const n = typeof value === "string" ? Number(value.replace(/[%\s]/g, "")) : Number(value);
-    if (!Number.isFinite(n)) return null;
+    const s = String(value ?? "").replace(/[%\s]/g, "");
+    const n = Number(s);
+    if (!s || !Number.isFinite(n)) return null;
     return Math.min(100, Math.max(0, Math.round(n)));
 }
 
@@ -270,13 +269,12 @@ export function clampGuess(value) {
  * real share, the bigger the bonus, up to 25 points. Invalid answers earn 0.
  */
 export function scoreAnswer({ valid, share, guess }) {
+    if (!valid) return { base: 0, bonus: 0, total: 0 };
     const s = Math.min(100, Math.max(0, Math.round(Number(share) || 0)));
-    const g = clampGuess(guess);
-    const gap = Math.abs(g - s);
-    if (!valid) return { valid: false, base: 0, bonus: 0, gap, total: 0 };
+    const gap = Math.abs(clampGuess(guess) - s);
     const base = 100 - s;
     const bonus = Math.max(0, MAX_BONUS - gap);
-    return { valid: true, base, bonus, gap, total: base + bonus };
+    return { base, bonus, total: base + bonus };
 }
 
 export function totalScore(entries) {
@@ -289,21 +287,18 @@ export function maxTotal(count = ROUND_SIZE) {
 
 /** Plain-text result to copy and share. */
 export function shareText({ day, mode, entries, total }) {
-    const title =
-        mode === "daily"
-            ? `Long Shot ${day}`
-            : mode === "practice"
-              ? "Long Shot practice round"
-              : "Long Shot recorded example";
-    const lines = [title, ""];
+    const titles = {
+        daily: `Long Shot ${day}`,
+        practice: "Long Shot practice round",
+        example: "Long Shot recorded example",
+    };
+    const lines = [titles[mode] || "Long Shot", ""];
     for (const e of entries || []) {
-        const q = e.question ? e.question.text : "";
-        const verdict = e.verdict;
         if (!e.score) continue;
-        const mark = verdict && verdict.valid ? "valid" : "not valid";
-        lines.push(`${q}`);
+        const mark = e.verdict.valid ? "valid" : "not valid";
+        lines.push(e.question.text);
         lines.push(
-            `  ${e.answer} — ${mark}, ${verdict ? verdict.share : "?"} of 100 would say it, score ${e.score.total}`,
+            `  ${e.answer} — ${mark}, ${e.verdict.share} of 100 would say it, score ${e.score.total}`,
         );
     }
     lines.push("", `Total: ${total} of ${maxTotal((entries || []).length)}`);
